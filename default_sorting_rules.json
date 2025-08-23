@@ -1,0 +1,57 @@
+{
+  "inventory_strategy": "fcfs",
+  "rules": [
+    {
+      "name": "Order Date Priority",
+      "description": "Process older orders first (FIFO)",
+      "strategy": "first_in_first_out",
+      "weight": 2.0,
+      "enabled": true,
+      "parameters": {
+        "date_field": "Order_Date",
+        "ascending": true
+      }
+    },
+    {
+      "name": "Customer Priority Matching",
+      "description": "Match customer priorities (Priority_1, Priority_2, etc.)",
+      "strategy": "priority_based",
+      "weight": 3.0,
+      "enabled": true,
+      "parameters": {
+        "priority_fields": [
+          "Priority_1",
+          "Priority_2",
+          "Priority_3",
+          "Priority_4",
+          "Priority_5",
+          "Priority_6"
+        ],
+        "match_exact": true
+      }
+    },
+    {
+      "name": "Pack Size Optimization",
+      "description": "Group orders by pack size for efficient picking",
+      "strategy": "pack_size_optimization",
+      "weight": 1.5,
+      "enabled": true,
+      "parameters": {
+        "pack_field": "Pack_Requested",
+        "group_similar_sizes": true,
+        "size_tolerance": 2
+      }
+    },
+    {
+      "name": "Low Stock Priority",
+      "description": "Prioritize items with low inventory to prevent stockouts",
+      "strategy": "inventory_optimization",
+      "weight": 2.5,
+      "enabled": true,
+      "parameters": {
+        "low_stock_threshold": 3,
+        "prioritize_low_stock": true
+      }
+    }
+  ]
+}
