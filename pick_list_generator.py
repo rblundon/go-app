@@ -1,6 +1,7 @@
 
 
 
+
 #!/usr/bin/env python3
 """
 Pick List Generator - Creates optimized pick lists based on sorting rules
@@ -199,11 +200,14 @@ class PickListGenerator:
         # Load data
         self.load_data()
         
-        # Ask for pack size
-        pack_size = self.get_pack_size()
-        if pack_size is None:
-            print("❌ Pack size not specified. Aborting pick list generation.")
-            return []
+        # Get pack size (check if already set programmatically)
+        if hasattr(self, 'pack_size') and self.pack_size is not None:
+            pack_size = self.pack_size
+        else:
+            pack_size = self.get_pack_size()
+            if pack_size is None:
+                print("❌ Pack size not specified. Aborting pick list generation.")
+                return []
         
         print(f"📦 Pack size set to: {pack_size} cards per pack")
         
@@ -224,8 +228,8 @@ class PickListGenerator:
                 score = self.calculate_order_score(order_row, rule_weights)
                 orders_with_scores.append((score, order_row))
         
-        # Sort orders by score (highest first)
-        orders_with_scores.sort(key=lambda x: x[0], reverse=True)
+        # Sort orders by order priority (lowest first)
+        orders_with_scores.sort(key=lambda x: int(x[1][1]), reverse=False)
         
         # Generate pick list items
         pick_list = []
@@ -446,177 +450,24 @@ class PickListGenerator:
             print(f"   📊 Total allocated after priorities: {cards_allocated}/{total_cards_needed} cards")
             print(f"   🎯 Versions per person: {versions_allocated_per_person}")
             
-            # Second pass: Fill remaining slots with any available cards, minimizing duplicates
+            # Exit after priority allocation - don't fill remaining slots
             if cards_allocated < total_cards_needed:
                 remaining_slots = total_cards_needed - cards_allocated
-                print(f"   🔄 Filling remaining {remaining_slots} slots with available cards...")
+                print(f"   ⏸️  Skipping remaining {remaining_slots} slots (priority-only mode)")
                 
-                # Get all available inventory items sorted by name and version
-                available_items = []
-                for key, item in inventory_lookup.items():
-                    available_qty = item['quantity_available'] - item['quantity_allocated']
-                    if available_qty > 0:
-                        available_items.append((key, item, available_qty))
+                # Skip remaining slot filling in priority-only mode
+                pass
                 
-                # Sort by name and version for consistent allocation
-                available_items.sort(key=lambda x: (x[1]['name'], x[1]['version']))
+                # Skip remaining slot filling in priority-only mode
+                pass
                 
-                # Track cards allocated to this person to minimize duplicates
-                # First, collect all cards already allocated to this person from priority processing
-                cards_allocated_to_person = set()
-                for item in pick_list:
-                    if item.order_person == person and item.order_date == order_priority:
-                        # Add this card ID to the set (even if it appears multiple times, it's still a duplicate)
-                        cards_allocated_to_person.add(item.card_id)
-                
-                print(f"      📋 Cards already allocated to {person}: {sorted(cards_allocated_to_person)}")
-                print(f"      📊 Total cards already allocated: {len(cards_allocated_to_person)}")
-                
-                slots_filled = 0
-                for key, item, available_qty in available_items:
-                    if slots_filled >= remaining_slots:
-                        break
-                    
-                    card_id = item['card_id']
-                    
-                    # Skip if we already have this card (minimize duplicates)
-                    if card_id in cards_allocated_to_person:
-                        print(f"      ⏭️  Skip {card_id} (already allocated to {person})")
-                        continue
-                    
-                    # Take one of this card
-                    needed = min(1, available_qty)
-                    
-                    if needed > 0:
-                        # Create pick list item for remaining slot
-                        pick_item = PickListItem(
-                            order_person=person,
-                            order_date=order_priority,
-                            packs_requested=packs_requested,
-                            pack_size=pack_size,
-                            total_cards_needed=total_cards_needed,
-                            card_id=item['card_id'],
-                            card_name=item['name'],
-                            card_version=item['version'],
-                            quantity_needed=needed,
-                            quantity_available=available_qty,
-                            quantity_allocated=needed,
-                            priority_level=0,  # No priority level for remaining slots
-                            notes=f"Remaining slot fill: {item['name']} (Version {item['version']})"
-                        )
-                        
-                        pick_list.append(pick_item)
-                        
-                        # Update inventory allocation
-                        inventory_lookup[key]['quantity_allocated'] += needed
-                        cards_allocated += needed
-                        cards_allocated_to_person.add(card_id)
-                        slots_filled += 1
-                        
-                        # Add special notes
-                        if is_prioritized:
-                            pick_item.notes += " [PRIORITIZED]"
-                        pick_item.notes += " [REMAINING_SLOT]"
-                        
-                        print(f"      ✅ Filled remaining slot {slots_filled}/{remaining_slots} with 1x {item['card_id']}")
-                
-                if cards_allocated < total_cards_needed:
-                    unfilled_slots = total_cards_needed - cards_allocated
-                    print(f"      ⚠️  Could not fill {unfilled_slots} slots - insufficient inventory")
-            
-            # Third pass: Fill any remaining slots with duplicates allowed, but maintain version balance
-            if cards_allocated < total_cards_needed:
-                remaining_slots = total_cards_needed - cards_allocated
-                print(f"   🔄 Third pass: Filling remaining {remaining_slots} slots with duplicates allowed...")
-                
-                # Track current version counts to maintain balance
-                from collections import defaultdict
-                current_version_counts = defaultdict(dict)
-                for item in pick_list:
-                    if item.order_person == person and item.order_date == order_priority:
-                        card_name = item.card_name
-                        version = item.card_version
-                        if card_name not in current_version_counts:
-                            current_version_counts[card_name] = defaultdict(int)
-                        current_version_counts[card_name][version] += item.quantity_allocated
-                
-                # Get all available inventory items sorted by name and version
-                available_items = []
-                for key, item in inventory_lookup.items():
-                    available_qty = item['quantity_available'] - item['quantity_allocated']
-                    if available_qty > 0:
-                        available_items.append((key, item, available_qty))
-                
-                # Sort by name and version for consistent allocation
-                available_items.sort(key=lambda x: (x[1]['name'], x[1]['version']))
-                
-                slots_filled = 0
-                for key, item, available_qty in available_items:
-                    if slots_filled >= remaining_slots:
-                        break
-                    
-                    card_id = item['card_id']
-                    card_name = item['name']
-                    version = item['version']
-                    
-                    # Check if adding this card would create imbalance
-                    if card_name in current_version_counts:
-                        current_versions = current_version_counts[card_name]
-                        if len(current_versions) > 1:  # Only check if multiple versions exist
-                            # Find the minimum count across all versions
-                            min_count = min(current_versions.values())
-                            current_count = current_versions.get(version, 0)
-                            
-                            # If this version already has more than the minimum, skip it
-                            if current_count > min_count:
-                                print(f"      ⏭️  Skip {card_id} (would create version imbalance)")
-                                continue
-                    
-                    # Take one of this card (duplicates allowed)
-                    needed = min(1, available_qty)
-                    
-                    if needed > 0:
-                        # Create pick list item for third pass
-                        pick_item = PickListItem(
-                            order_person=person,
-                            order_date=order_priority,
-                            packs_requested=packs_requested,
-                            pack_size=pack_size,
-                            total_cards_needed=total_cards_needed,
-                            card_id=item['card_id'],
-                            card_name=item['name'],
-                            card_version=item['version'],
-                            quantity_needed=needed,
-                            quantity_available=available_qty,
-                            quantity_allocated=needed,
-                            priority_level=0,  # No priority level for third pass
-                            notes=f"Third pass fill: {item['name']} (Version {item['version']}) - duplicates allowed"
-                        )
-                        
-                        pick_list.append(pick_item)
-                        
-                        # Update inventory allocation
-                        inventory_lookup[key]['quantity_allocated'] += needed
-                        cards_allocated += needed
-                        slots_filled += 1
-                        
-                        # Update version tracking
-                        if card_name not in current_version_counts:
-                            current_version_counts[card_name] = defaultdict(int)
-                        current_version_counts[card_name][version] += needed
-                        
-                        # Add special notes
-                        if is_prioritized:
-                            pick_item.notes += " [PRIORITIZED]"
-                        pick_item.notes += " [THIRD_PASS]"
-                        
-                        print(f"      ✅ Third pass: Filled slot {slots_filled}/{remaining_slots} with 1x {item['card_id']} (duplicate allowed)")
-                
-                if cards_allocated < total_cards_needed:
-                    unfilled_slots = total_cards_needed - cards_allocated
-                    print(f"      ⚠️  Could not fill {unfilled_slots} slots even with duplicates - insufficient inventory")
+                # Skip remaining slot filling in priority-only mode
+                pass
             
             print(f"   📊 Final total allocated: {cards_allocated}/{total_cards_needed} cards")
+        
+        # Display post-priority allocation summary
+        self.display_post_priority_summary(pick_list, inventory_lookup)
         
         self.pick_list = pick_list
         return pick_list
@@ -687,7 +538,9 @@ class PickListGenerator:
         
         # Convert orders to rows
         rows = [headers]
-        for order_key, order_data in sorted(orders.items()):
+        # Sort by order_priority (lowest first)
+        sorted_orders = sorted(orders.items(), key=lambda x: int(x[1]['order_priority']))
+        for order_key, order_data in sorted_orders:
             row = [
                 order_data['person'],
                 order_data['order_priority'],
@@ -788,6 +641,58 @@ class PickListGenerator:
         print(f"\n📦 Inventory Impact:")
         for card, quantity in sorted(inventory_impact.items()):
             print(f"  {card}: -{quantity}")
+    
+    def display_post_priority_summary(self, pick_list: List[PickListItem], inventory_lookup: Dict):
+        """Display summary of remaining inventory and slots to fill after priority allocation"""
+        print(f"\n🎯 POST-PRIORITY ALLOCATION SUMMARY")
+        print("=" * 60)
+        
+        # Group orders and calculate remaining slots
+        orders_summary = {}
+        for item in pick_list:
+            order_key = (item.order_person, item.order_date)
+            if order_key not in orders_summary:
+                orders_summary[order_key] = {
+                    'person': item.order_person,
+                    'order_priority': item.order_date,
+                    'total_cards_needed': item.total_cards_needed,
+                    'cards_allocated': 0,
+                    'cards': []
+                }
+            orders_summary[order_key]['cards_allocated'] += item.quantity_allocated
+            orders_summary[order_key]['cards'].append(item.card_id)
+        
+        # Show remaining slots per order
+        print(f"📋 Remaining Slots to Fill:")
+        total_remaining_slots = 0
+        for order_key, order_data in sorted(orders_summary.items(), key=lambda x: int(x[1]['order_priority'])):
+            remaining_slots = order_data['total_cards_needed'] - order_data['cards_allocated']
+            total_remaining_slots += remaining_slots
+            if remaining_slots > 0:
+                print(f"   👤 {order_data['person']} (Order {order_data['order_priority']}): {remaining_slots} slots remaining")
+        
+        print(f"📊 Total remaining slots: {total_remaining_slots}")
+        
+        # Show remaining inventory
+        print(f"\n📦 Remaining Inventory:")
+        remaining_inventory = {}
+        for key, item in inventory_lookup.items():
+            remaining_qty = item['quantity_available'] - item['quantity_allocated']
+            if remaining_qty > 0:
+                card_name = item['name']
+                version = item['version']
+                if card_name not in remaining_inventory:
+                    remaining_inventory[card_name] = {}
+                remaining_inventory[card_name][version] = remaining_qty
+        
+        for card_name in sorted(remaining_inventory.keys()):
+            versions = remaining_inventory[card_name]
+            total_remaining = sum(versions.values())
+            print(f"   🎵 {card_name}: {total_remaining} total remaining")
+            for version, qty in sorted(versions.items()):
+                print(f"      v{version}: {qty} available")
+        
+        print(f"\n✅ Priority allocation complete. {total_remaining_slots} slots remain to be filled.")
 
 
 def main():

@@ -233,6 +233,31 @@ class GoogleSheetsManager:
         except HttpError as error:
             print(f'An error occurred: {error}')
             return {}
+    
+    def clear_sheet(self, spreadsheet_id: str, sheet_name: str) -> bool:
+        """
+        Clear all data from a specific sheet
+        
+        Args:
+            spreadsheet_id (str): The ID of the spreadsheet
+            sheet_name (str): The name of the sheet to clear
+        
+        Returns:
+            bool: True if successful, False otherwise
+        """
+        try:
+            # Clear the entire sheet
+            result = self.service.spreadsheets().values().clear(
+                spreadsheetId=spreadsheet_id,
+                range=f'{sheet_name}!A:ZZ'  # Clear from A to ZZ columns
+            ).execute()
+            
+            print(f'Sheet "{sheet_name}" cleared successfully.')
+            return True
+            
+        except HttpError as error:
+            print(f'An error occurred while clearing sheet: {error}')
+            return False
 
 
 def main():
